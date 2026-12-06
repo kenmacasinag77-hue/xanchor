@@ -7,14 +7,14 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
-// ---------- ensure upload directory exists ----------
+// uploads/ lives next to server.js; created automatically
 const UPLOAD_DIR = path.join(__dirname, 'uploads');
 if (!fs.existsSync(UPLOAD_DIR)) {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
   console.log(`📁 Created upload directory: ${UPLOAD_DIR}`);
 }
 
-// ---------- multer storage ----------
+// ---------- multer ----------
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, UPLOAD_DIR),
   filename: (req, file, cb) => {
@@ -42,14 +42,14 @@ app.use((req, res, next) => {
   next();
 });
 
-// ---------- static files ----------
-app.use(express.static(path.join(__dirname, 'public')));
+// ---------- serve static files from THIS folder ----------
+app.use(express.static(__dirname));
 
-// ---------- upload endpoint ----------
+// ---------- upload ----------
 app.post('/api/upload', (req, res) => {
   upload(req, res, (err) => {
     if (err) {
-      console.error('❌ Upload error:', err);
+      console.error('❌ Upload error:', err.message);
       if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
         return res.status(413).json({
           ok: false,
@@ -66,11 +66,8 @@ app.post('/api/upload', (req, res) => {
       return res.status(400).json({ ok: false, error: 'No file received.' });
     }
 
-    console.log(
-      `✅ Saved: ${req.file.filename} (${req.file.size} bytes)`
-    );
-
-    return res.status(200).json({
+    console.log(`✅ Saved: ${req.file.filename} (${req.file.size} bytes)`);
+    res.status(200).json({
       ok: true,
       file: {
         originalName: req.file.originalname,
@@ -82,7 +79,7 @@ app.post('/api/upload', (req, res) => {
   });
 });
 
-// ---------- list libraries ----------
+// ---------- list ----------
 app.get('/api/libraries', (req, res) => {
   try {
     const files = fs.readdirSync(UPLOAD_DIR);
@@ -155,5 +152,4 @@ app.listen(PORT, () => {
   console.log(`✅ Server running at http://localhost:${PORT}`);
   console.log(`   Upload dir: ${UPLOAD_DIR}`);
   console.log(`   Max size:   10 MB`);
-  console.log(`   ⚠️  Open http://localhost:${PORT} — NOT the file directly.`);
 });
