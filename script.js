@@ -1,137 +1,184 @@
-// ---------- State ----------
-let todos = JSON.parse(localStorage.getItem('todos')) || [];
-let currentFilter = 'all';
+(function () {
+  // ---------- DOM refs ----------
+  const dropZone = document.getElementById('dropZone');
+  const fileInput = document.getElementById('fileInput');
+  const browseTrigger = document.getElementById('browseTrigger');
+  const clearBtn = document.getElementById('clearBtn');
+  const uploadBtn = document.getElementById('uploadBtn');
+  const filePreview = document.getElementById('filePreview');
+  const previewFileName = document.getElementById('previewFileName');
+  const previewFileSize = document.getElementById('previewFileSize');
+  const previewFileBadge = document.getElementById('previewFileBadge');
+  const statusMessage = document.getElementById('statusMessage');
 
-// ---------- Elements ----------
-const form        = document.getElementById('todo-form');
-const input       = document.getElementById('todo-input');
-const list        = document.getElementById('todo-list');
-const taskCount   = document.getElementById('task-count');
-const clearBtn    = document.getElementById('clear-completed');
-const filterBtns  = document.querySelectorAll('.filter-btn');
+  // ---------- constants & state ----------
+  const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+  let currentFile = null;
+  let statusTimeout = null;
 
-// ---------- Persistence ----------
-function save() {
-    localStorage.setItem('todos', JSON.stringify(todos));
-}
+  // ---------- helpers ----------
+  function formatFileSize(bytes) {
+    if (bytes === 0) return '0 B';
+    const mb = bytes / (1024 * 1024);
+    if (mb >= 0.01) return mb.toFixed(2) + ' MB';
+    const kb = bytes / 1024;
+    return kb.toFixed(1) + ' KB';
+  }
 
-// ---------- Render ----------
-function render() {
-    list.innerHTML = '';
+  function showStatus(text, type = 'info') {
+    if (statusTimeout) {
+      clearTimeout(statusTimeout);
+      statusTimeout = null;
+    }
+    statusMessage.textContent = text;
+    statusMessage.classList.remove('hidden', 'error', 'success');
+    if (type === 'error') statusMessage.classList.add('error');
+    if (type === 'success') statusMessage.classList.add('success');
 
-    const filtered = todos.filter(todo => {
-        if (currentFilter === 'active')    return !todo.completed;
-        if (currentFilter === 'completed') return todo.completed;
-        return true;
-    });
+    const timeoutMs = type === 'error' ? 7000 : 5000;
+    statusTimeout = setTimeout(() => {
+      statusMessage.classList.add('hidden');
+      statusTimeout = null;
+    }, timeoutMs);
+  }
 
-    if (filtered.length === 0) {
-        const empty = document.createElement('li');
-        empty.className = 'empty-state';
-        empty.textContent =
-            currentFilter === 'completed' ? 'No completed tasks' :
-            currentFilter === 'active'    ? 'No active tasks' :
-                                            'No tasks yet. Add one above!';
-        list.appendChild(empty);
-    } else {
-        filtered.forEach(todo => list.appendChild(createTaskElement(todo)));
+  function resetState(keepStatus = false) {
+    currentFile = null;
+    fileInput.value = '';
+    filePreview.classList.add('hidden');
+    uploadBtn.disabled = true;
+    if (!keepStatus) statusMessage.classList.add('hidden');
+    dropZone.classList.remove('drag-over');
+  }
+
+  function handleFile(file) {
+    if (!file) {
+      resetState();
+      return;
     }
 
-    // Update counter
-    const remaining = todos.filter(t => !t.completed).length;
-    taskCount.textContent = `${remaining} task${remaining !== 1 ? 's' : ''} left`;
-}
+    const isSoFile = file.name.toLowerCase().endsWith('.so');
+    if (!isSoFile) {
+      showStatus(
+        `❌ "${file.name}" is not a .so file. Please select a shared library.`,
+        'error'
+      );
+      resetState(true);
+      return;
+    }
 
-// ---------- Build a task <li> ----------
-function createTaskElement(todo) {
-    const li = document.createElement('li');
-    if (todo.completed) li.classList.add('completed');
+    if (file.size > MAX_SIZE_BYTES) {
+      showStatus(
+        `❌ File too large (${formatFileSize(file.size)}). Maximum allowed is 10 MB.`,
+        'error'
+      );
+      resetState(true);
+      return;
+    }
 
-    const span = document.createElement('span');
-    span.className = 'task-text';
-    span.textContent = todo.text;
-    span.title = 'Click to toggle';
+    currentFile = file;
 
-    // Toggle complete
-    span.addEventListener('click', () => {
-        todo.completed = !todo.completed;
-        save();
-        render();
-    });
+    previewFileName.textContent = file.name;
+    previewFileSize.textContent =
+      formatFileSize(file.size) +
+      ` · ${(file.size / (1024 * 1024)).toFixed(2)} MB`;
+    previewFileBadge.textContent = '.so';
+    filePreview.classList.remove('hidden');
 
-    // Actions
-    const actions = document.createElement('div');
-    actions.className = 'task-actions';
+    uploadBtn.disabled = false;
+    showStatus(
+      `✅ "${file.name}" ready · ${formatFileSize(file.size)}`,
+      'success'
+    );
+  }
 
-    const editBtn = document.createElement('button');
-    editBtn.className = 'edit-btn';
-    editBtn.textContent = 'Edit';
-    editBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const newText = prompt('Edit task:', todo.text);
-        if (newText !== null && newText.trim() !== '') {
-            todo.text = newText.trim();
-            save();
-            render();
-        }
-    });
-
-    const deleteBtn = document.createElement('button');
-    deleteBtn.className = 'delete-btn';
-    deleteBtn.textContent = '✕';
-    deleteBtn.title = 'Delete';
-    deleteBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        todos = todos.filter(t => t.id !== todo.id);
-        save();
-        render();
-    });
-
-    actions.appendChild(editBtn);
-    actions.appendChild(deleteBtn);
-    li.appendChild(span);
-    li.appendChild(actions);
-    return li;
-}
-
-// ---------- Add task ----------
-form.addEventListener('submit', (e) => {
+  // ---------- event listeners ----------
+  function openFilePicker(e) {
     e.preventDefault();
-    const text = input.value.trim();
-    if (!text) return;
+    fileInput.click();
+  }
 
-    todos.push({
-        id: crypto.randomUUID(),
-        text,
-        completed: false,
-        createdAt: Date.now(),
-    });
-    input.value = '';
-    input.focus();
-    save();
-    render();
-});
+  browseTrigger.addEventListener('click', openFilePicker);
+  dropZone.addEventListener('click', (e) => {
+    if (e.target === fileInput) return;
+    fileInput.click();
+  });
 
-// ---------- Filters ----------
-filterBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-        filterBtns.forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        currentFilter = btn.dataset.filter;
-        render();
-    });
-});
+  fileInput.addEventListener('change', (e) => {
+    const file = e.target.files?.[0] || null;
+    handleFile(file);
+  });
 
-// ---------- Clear completed ----------
-clearBtn.addEventListener('click', () => {
-    const count = todos.filter(t => t.completed).length;
-    if (count === 0) return;
-    if (!confirm(`Delete ${count} completed task${count !== 1 ? 's' : ''}?`)) return;
+  dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('drag-over');
+  });
 
-    todos = todos.filter(t => !t.completed);
-    save();
-    render();
-});
+  dropZone.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+  });
 
-// ---------- Init ----------
-render();
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    const file = e.dataTransfer.files?.[0] || null;
+    if (file) {
+      fileInput.value = '';
+      handleFile(file);
+    }
+  });
+
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => e.preventDefault());
+
+  clearBtn.addEventListener('click', () => {
+    resetState();
+    showStatus('Cleared. Select a .so file to upload.', 'info');
+  });
+
+  uploadBtn.addEventListener('click', () => {
+    if (!currentFile) {
+      showStatus('No file selected.', 'error');
+      return;
+    }
+
+    if (currentFile.size > MAX_SIZE_BYTES) {
+      showStatus(
+        `❌ File exceeds 10 MB limit (${formatFileSize(currentFile.size)}).`,
+        'error'
+      );
+      resetState(true);
+      return;
+    }
+
+    uploadBtn.disabled = true;
+    showStatus(
+      `⏳ Uploading "${currentFile.name}" (${formatFileSize(
+        currentFile.size
+      )})...`,
+      'info'
+    );
+
+    // Simulated upload — replace this with your real fetch/FormData logic
+    setTimeout(() => {
+      showStatus(
+        `✅ Upload complete! "${currentFile.name}" (${formatFileSize(
+          currentFile.size
+        )}) was "uploaded" successfully.`,
+        'success'
+      );
+      if (currentFile) uploadBtn.disabled = false;
+      else uploadBtn.disabled = true;
+    }, 1200);
+  });
+
+  window.addEventListener('dragleave', (e) => {
+    if (e.relatedTarget === null) dropZone.classList.remove('drag-over');
+  });
+
+  // init
+  uploadBtn.disabled = true;
+  filePreview.classList.add('hidden');
+  statusMessage.classList.add('hidden');
+})();
