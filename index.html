@@ -11,10 +11,9 @@
     <h1><span>📚</span> library.so upload</h1>
     <div class="subhead">
       Upload your shared library (.so) — max size <strong>10 MB</strong>.
-      Works entirely in your browser.
+      Files are stored on the server.
     </div>
 
-    <!-- drop zone / file selector -->
     <div class="upload-area" id="dropZone">
       <span class="upload-icon">⬆️</span>
       <div class="upload-label">
@@ -30,7 +29,6 @@
       />
     </div>
 
-    <!-- action row -->
     <div class="action-row">
       <button class="btn btn-outline" id="clearBtn" type="button">
         <span class="reset-icon">✕</span> Clear
@@ -40,7 +38,6 @@
       </button>
     </div>
 
-    <!-- file preview -->
     <div id="filePreview" class="file-preview hidden">
       <div class="file-icon">📦</div>
       <div class="file-details">
@@ -52,11 +49,15 @@
       </div>
     </div>
 
-    <!-- status message -->
     <div id="statusMessage" class="status-msg hidden"></div>
 
+    <h2 class="section-title">Uploaded libraries</h2>
+    <div id="libraryList" class="library-list">
+      <div class="empty">Loading…</div>
+    </div>
+
     <div class="footer-note">
-      ⚡ purely client‑side · no server involved · GitHub ready
+      ⚡ Node.js + Express · server-side 10 MB limit
     </div>
   </div>
 
