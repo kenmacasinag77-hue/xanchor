@@ -1,32 +1,65 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-    <title>To-Do List App</title>
-    <link rel="stylesheet" href="style.css" />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>library.so uploader · 10MB limit</title>
+  <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-    <div class="container">
-        <h1>My To-Do List</h1>
-        <form id="todo-form">
-            <input type="text" id="todo-input" placeholder="Enter a task..." autocomplete="off" required />
-            <button type="submit">Add Task</button>
-        </form>
-
-        <div class="filters">
-            <button class="filter-btn active" data-filter="all">All</button>
-            <button class="filter-btn" data-filter="active">Active</button>
-            <button class="filter-btn" data-filter="completed">Completed</button>
-        </div>
-
-        <ul id="todo-list"></ul>
-
-        <div class="footer">
-            <span id="task-count">0 tasks left</span>
-            <button id="clear-completed">Clear Completed</button>
-        </div>
+  <div class="card">
+    <h1><span>📚</span> library.so upload</h1>
+    <div class="subhead">
+      Upload your shared library (.so) — max size <strong>10 MB</strong>.
+      Works entirely in your browser.
     </div>
-    <script src="script.js"></script>
+
+    <!-- drop zone / file selector -->
+    <div class="upload-area" id="dropZone">
+      <span class="upload-icon">⬆️</span>
+      <div class="upload-label">
+        Drag &amp; drop your library here, or
+        <span class="browse-link" id="browseTrigger">browse files</span>
+      </div>
+      <div class="limit-note">📏 limit 10 MB · .so files</div>
+      <input
+        type="file"
+        id="fileInput"
+        class="file-input"
+        accept=".so,application/x-sharedlib,application/octet-stream"
+      />
+    </div>
+
+    <!-- action row -->
+    <div class="action-row">
+      <button class="btn btn-outline" id="clearBtn" type="button">
+        <span class="reset-icon">✕</span> Clear
+      </button>
+      <button class="btn btn-primary" id="uploadBtn" type="button" disabled>
+        ⬆️ Upload library
+      </button>
+    </div>
+
+    <!-- file preview -->
+    <div id="filePreview" class="file-preview hidden">
+      <div class="file-icon">📦</div>
+      <div class="file-details">
+        <div class="file-name" id="previewFileName">—</div>
+        <div class="file-meta">
+          <span class="size-indicator" id="previewFileSize">0 MB</span>
+          <span class="badge" id="previewFileBadge">.so</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- status message -->
+    <div id="statusMessage" class="status-msg hidden"></div>
+
+    <div class="footer-note">
+      ⚡ purely client‑side · no server involved · GitHub ready
+    </div>
+  </div>
+
+  <script src="script.js"></script>
 </body>
 </html>
