@@ -11,23 +11,21 @@ const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 const UPLOAD_DIR = path.join(__dirname, 'uploads');
 if (!fs.existsSync(UPLOAD_DIR)) {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+  console.log(`📁 Created upload directory: ${UPLOAD_DIR}`);
 }
 
 // ---------- multer storage ----------
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, UPLOAD_DIR),
   filename: (req, file, cb) => {
-    // sanitise filename, keep original name but prefix timestamp to avoid collisions
     const safeName = file.originalname.replace(/[^\w.\-]+/g, '_');
     cb(null, `${Date.now()}-${safeName}`);
   },
 });
 
-// ---------- file filter: only .so ----------
 function fileFilter(req, file, cb) {
-  const isSo = file.originalname.toLowerCase().endsWith('.so');
-  if (!isSo) {
-    return cb(new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'Only .so files are allowed.'));
+  if (!file.originalname.toLowerCase().endsWith('.so')) {
+    return cb(new Error('Only .so files are allowed.'));
   }
   cb(null, true);
 }
@@ -38,6 +36,12 @@ const upload = multer({
   limits: { fileSize: MAX_SIZE_BYTES, files: 1 },
 }).single('library');
 
+// ---------- request logging ----------
+app.use((req, res, next) => {
+  console.log(`➡️  ${req.method} ${req.url}`);
+  next();
+});
+
 // ---------- static files ----------
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -45,21 +49,26 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.post('/api/upload', (req, res) => {
   upload(req, res, (err) => {
     if (err) {
-      if (err instanceof multer.MulterError) {
-        if (err.code === 'LIMIT_FILE_SIZE') {
-          return res.status(413).json({
-            ok: false,
-            error: `File too large. Maximum allowed is 10 MB.`,
-          });
-        }
-        return res.status(400).json({ ok: false, error: err.message });
+      console.error('❌ Upload error:', err);
+      if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({
+          ok: false,
+          error: 'File too large. Maximum allowed is 10 MB.',
+        });
       }
-      return res.status(400).json({ ok: false, error: err.message || 'Upload failed.' });
+      return res.status(400).json({
+        ok: false,
+        error: err.message || 'Upload failed.',
+      });
     }
 
     if (!req.file) {
       return res.status(400).json({ ok: false, error: 'No file received.' });
     }
+
+    console.log(
+      `✅ Saved: ${req.file.filename} (${req.file.size} bytes)`
+    );
 
     return res.status(200).json({
       ok: true,
@@ -73,10 +82,10 @@ app.post('/api/upload', (req, res) => {
   });
 });
 
-// ---------- list uploaded libraries ----------
+// ---------- list libraries ----------
 app.get('/api/libraries', (req, res) => {
-  fs.readdir(UPLOAD_DIR, (err, files) => {
-    if (err) return res.status(500).json({ ok: false, error: 'Cannot read upload dir.' });
+  try {
+    const files = fs.readdirSync(UPLOAD_DIR);
     const list = files
       .filter((f) => f.toLowerCase().endsWith('.so'))
       .map((f) => {
@@ -91,13 +100,15 @@ app.get('/api/libraries', (req, res) => {
       })
       .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
     res.json({ ok: true, libraries: list });
-  });
+  } catch (err) {
+    console.error('❌ List error:', err);
+    res.status(500).json({ ok: false, error: 'Cannot read upload dir.' });
+  }
 });
 
-// ---------- download a library ----------
+// ---------- download ----------
 app.get('/api/download/:name', (req, res) => {
   const name = req.params.name;
-  // prevent path traversal
   if (name.includes('/') || name.includes('\\') || name.includes('..')) {
     return res.status(400).json({ ok: false, error: 'Invalid filename.' });
   }
@@ -108,7 +119,7 @@ app.get('/api/download/:name', (req, res) => {
   res.download(filePath, name);
 });
 
-// ---------- delete a library ----------
+// ---------- delete ----------
 app.delete('/api/libraries/:name', (req, res) => {
   const name = req.params.name;
   if (name.includes('/') || name.includes('\\') || name.includes('..')) {
@@ -119,9 +130,24 @@ app.delete('/api/libraries/:name', (req, res) => {
     return res.status(404).json({ ok: false, error: 'Not found.' });
   }
   fs.unlink(filePath, (err) => {
-    if (err) return res.status(500).json({ ok: false, error: 'Delete failed.' });
+    if (err) {
+      console.error('❌ Delete error:', err);
+      return res.status(500).json({ ok: false, error: 'Delete failed.' });
+    }
     res.json({ ok: true, deleted: name });
   });
+});
+
+// ---------- 404 JSON for /api/* ----------
+app.use('/api', (req, res) => {
+  res.status(404).json({ ok: false, error: 'API route not found.' });
+});
+
+// ---------- global error handler ----------
+app.use((err, req, res, next) => {
+  console.error('💥 Unhandled error:', err);
+  if (res.headersSent) return next(err);
+  res.status(500).json({ ok: false, error: 'Internal server error.' });
 });
 
 // ---------- start ----------
@@ -129,4 +155,5 @@ app.listen(PORT, () => {
   console.log(`✅ Server running at http://localhost:${PORT}`);
   console.log(`   Upload dir: ${UPLOAD_DIR}`);
   console.log(`   Max size:   10 MB`);
+  console.log(`   ⚠️  Open http://localhost:${PORT} — NOT the file directly.`);
 });
