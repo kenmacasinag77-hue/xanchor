@@ -16,6 +16,23 @@
   let currentFile = null;
   let statusTimeout = null;
 
+  async function safeJson(res) {
+    const text = await res.text();
+    if (!text) {
+      throw new Error(
+        `Empty response from server (HTTP ${res.status}). ` +
+        `The backend probably isn't running or isn't reachable.`
+      );
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(
+        `Server returned non-JSON (HTTP ${res.status}): ${text.slice(0, 200)}`
+      );
+    }
+  }
+
   function formatFileSize(bytes) {
     if (bytes === 0) return '0 B';
     const mb = bytes / (1024 * 1024);
@@ -31,7 +48,7 @@
     if (type === 'success') statusMessage.classList.add('success');
     statusTimeout = setTimeout(
       () => statusMessage.classList.add('hidden'),
-      type === 'error' ? 7000 : 5000
+      type === 'error' ? 9000 : 5000
     );
   }
 
@@ -58,24 +75,33 @@
 
     currentFile = file;
     previewFileName.textContent = file.name;
-    previewFileSize.textContent = `${formatFileSize(file.size)} · ${(file.size / (1024 * 1024)).toFixed(2)} MB`;
+    previewFileSize.textContent =
+      `${formatFileSize(file.size)} · ${(file.size / (1024 * 1024)).toFixed(2)} MB`;
     previewFileBadge.textContent = '.so';
     filePreview.classList.remove('hidden');
     uploadBtn.disabled = false;
     showStatus(`✅ "${file.name}" ready · ${formatFileSize(file.size)}`, 'success');
   }
 
-  // ---------- load library list ----------
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
   async function loadLibraries() {
     libraryList.innerHTML = '<div class="empty">Loading…</div>';
     try {
       const res = await fetch('/api/libraries');
-      const data = await res.json();
+      const data = await safeJson(res);
       if (!data.ok) throw new Error(data.error || 'Failed to load');
+
       if (data.libraries.length === 0) {
-        libraryList.innerHTML = '<div class="empty">No libraries uploaded yet.</div>';
+        libraryList.innerHTML =
+          '<div class="empty">No libraries uploaded yet.</div>';
         return;
       }
+
       libraryList.innerHTML = '';
       data.libraries.forEach((lib) => {
         const item = document.createElement('div');
@@ -97,35 +123,42 @@
         btn.addEventListener('click', () => deleteLibrary(btn.dataset.name));
       });
     } catch (err) {
-      libraryList.innerHTML = `<div class="empty">⚠ ${escapeHtml(err.message)}</div>`;
+      console.error('loadLibraries:', err);
+      libraryList.innerHTML =
+        `<div class="empty">⚠ ${escapeHtml(err.message)}</div>`;
     }
-  }
-
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, (c) => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    }[c]));
   }
 
   async function deleteLibrary(name) {
     if (!confirm(`Delete "${name}"?`)) return;
     try {
-      const res = await fetch(`/api/libraries/${encodeURIComponent(name)}`, { method: 'DELETE' });
-      const data = await res.json();
+      const res = await fetch(
+        `/api/libraries/${encodeURIComponent(name)}`,
+        { method: 'DELETE' }
+      );
+      const data = await safeJson(res);
       if (!data.ok) throw new Error(data.error || 'Delete failed');
       showStatus(`🗑 Deleted "${name}".`, 'success');
       loadLibraries();
     } catch (err) {
+      console.error('deleteLibrary:', err);
       showStatus(`❌ ${err.message}`, 'error');
     }
   }
 
-  // ---------- upload ----------
   async function doUpload() {
     if (!currentFile) return showStatus('No file selected.', 'error');
     if (currentFile.size > MAX_SIZE_BYTES) {
       showStatus('❌ File exceeds 10 MB.', 'error');
       return resetState(true);
+    }
+
+    if (location.protocol === 'file:') {
+      showStatus(
+        '❌ You opened this page as a file. Run the server and open http://localhost:3000 instead.',
+        'error'
+      );
+      return;
     }
 
     const formData = new FormData();
@@ -136,10 +169,10 @@
 
     try {
       const res = await fetch('/api/upload', { method: 'POST', body: formData });
-      const data = await res.json();
+      const data = await safeJson(res);
 
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || `Upload failed (${res.status})`);
+        throw new Error(data.error || `Upload failed (HTTP ${res.status})`);
       }
 
       showStatus(
@@ -149,12 +182,12 @@
       resetState(true);
       loadLibraries();
     } catch (err) {
+      console.error('doUpload:', err);
       showStatus(`❌ ${err.message}`, 'error');
       if (currentFile) uploadBtn.disabled = false;
     }
   }
 
-  // ---------- listeners ----------
   browseTrigger.addEventListener('click', (e) => { e.preventDefault(); fileInput.click(); });
   dropZone.addEventListener('click', (e) => { if (e.target !== fileInput) fileInput.click(); });
   fileInput.addEventListener('change', (e) => handleFile(e.target.files?.[0] || null));
@@ -177,7 +210,6 @@
 
   uploadBtn.addEventListener('click', doUpload);
 
-  // init
   resetState();
   loadLibraries();
 })();
